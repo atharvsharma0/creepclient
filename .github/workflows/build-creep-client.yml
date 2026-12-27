@@ -67,9 +67,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not configure KDE Extra CMake Modules.' }
           & cmake --install $ecmBuild
           if ($LASTEXITCODE -ne 0) { throw 'Could not install KDE Extra CMake Modules.' }
-          $ecmConfig = Join-Path $ecmInstall 'share/ECM/cmake/ECMConfig.cmake'
-          if (!(Test-Path $ecmConfig)) { throw "ECMConfig.cmake was not installed at $ecmConfig" }
+          $ecmConfig = Get-ChildItem -Path $ecmInstall -Filter 'ECMConfig.cmake' -Recurse -File | Select-Object -First 1
+          if (!$ecmConfig) { throw "ECMConfig.cmake was not found anywhere under $ecmInstall" }
+          $ecmCmakeDir = $ecmConfig.Directory.FullName
           "ECM_PREFIX=$ecmInstall" | Out-File $env:GITHUB_ENV -Append
+          "ECM_CMAKE_DIR=$ecmCmakeDir" | Out-File $env:GITHUB_ENV -Append
 
       - name: Apply known Windows compatibility fixes
         shell: pwsh
@@ -92,7 +94,7 @@ jobs:
         run: |
           $prefixPath = "$($env:QT_ROOT_DIR);$($env:ECM_PREFIX)"
           $prefixArg = "-DCMAKE_PREFIX_PATH:PATH=$prefixPath"
-          $ecmDirArg = "-DECM_DIR:PATH=$($env:ECM_PREFIX)\share\ECM\cmake"
+          $ecmDirArg = "-DECM_DIR:PATH=$($env:ECM_CMAKE_DIR)"
           & cmake -S $env:PROJECT_DIR -B build -G 'Visual Studio 17 2022' -A x64 $prefixArg $ecmDirArg
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
