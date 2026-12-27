@@ -99,9 +99,12 @@ jobs:
         shell: pwsh
         run: |
           $vcpkg = Join-Path $env:PROJECT_DIR 'cmake/vcpkg'
-          & (Join-Path $vcpkg 'vcpkg.exe') install libarchive:x64-windows --disable-metrics
-          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libarchive.' }
+          & (Join-Path $vcpkg 'vcpkg.exe') install libarchive:x64-windows tomlplusplus:x64-windows --disable-metrics
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libarchive and tomlplusplus.' }
           $triplet = Join-Path $vcpkg 'installed/x64-windows'
+          $tomlConfig = Get-ChildItem -Path (Join-Path $triplet 'share/tomlplusplus') -Filter '*config.cmake' -Recurse -File | Select-Object -First 1
+          if (!$tomlConfig) { throw 'tomlplusplus CMake package config was not installed.' }
+          "VCPKG_TRIPLET_ROOT=$triplet" | Out-File $env:GITHUB_ENV -Append
           $pcDir = Join-Path $triplet 'lib/pkgconfig'
           $pcFile = Join-Path $pcDir 'libarchive.pc'
           if (!(Test-Path $pcFile)) { throw "libarchive.pc was not installed at $pcFile" }
@@ -150,7 +153,7 @@ jobs:
       - name: Configure CMake
         shell: pwsh
         run: |
-          $prefixPath = "$($env:QT_ROOT_DIR);$($env:ECM_PREFIX)"
+          $prefixPath = "$($env:QT_ROOT_DIR);$($env:ECM_PREFIX);$($env:VCPKG_TRIPLET_ROOT)"
           $prefixArg = "-DCMAKE_PREFIX_PATH:PATH=$prefixPath"
           $ecmDirArg = "-DECM_DIR:PATH=$($env:ECM_CMAKE_DIR)"
           $cmarkDirArg = "-Dcmark_DIR:PATH=$($env:CMARK_DIR)"
