@@ -95,6 +95,23 @@ jobs:
           "QR_LIBQRENCODE_INCLUDE_DIR=$qrHeader" | Out-File $env:GITHUB_ENV -Append
           "QR_LIBQRENCODE_LIBRARY=$($qrLibrary.FullName)" | Out-File $env:GITHUB_ENV -Append
 
+      - name: Install LibArchive dependency with vcpkg
+        shell: pwsh
+        run: |
+          $vcpkg = Join-Path $env:PROJECT_DIR 'cmake/vcpkg'
+          & (Join-Path $vcpkg 'vcpkg.exe') install libarchive:x64-windows --disable-metrics
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libarchive.' }
+          $triplet = Join-Path $vcpkg 'installed/x64-windows'
+          $pcDir = Join-Path $triplet 'lib/pkgconfig'
+          $pcFile = Join-Path $pcDir 'libarchive.pc'
+          if (!(Test-Path $pcFile)) { throw "libarchive.pc was not installed at $pcFile" }
+          $existing = $env:PKG_CONFIG_PATH
+          $pkgPath = if ([string]::IsNullOrWhiteSpace($existing)) { $pcDir } else { "$pcDir;$existing" }
+          "PKG_CONFIG_PATH=$pkgPath" | Out-File $env:GITHUB_ENV -Append
+          $env:PKG_CONFIG_PATH = $pkgPath
+          & $env:PKG_CONFIG_EXECUTABLE --modversion libarchive
+          if ($LASTEXITCODE -ne 0) { throw 'pkg-config could not resolve the libarchive module.' }
+
       - name: Install KDE Extra CMake Modules (ECM)
         shell: pwsh
         run: |
