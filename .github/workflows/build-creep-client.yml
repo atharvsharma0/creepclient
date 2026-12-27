@@ -168,31 +168,62 @@ jobs:
           cmake --build build --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Package application
+      - name: Package portable application
         shell: pwsh
         run: |
-          # CMake's install-time runtime dependency scanner uses PATH on Windows.
-          # vcpkg DLLs live in the triplet bin directory, not on the runner PATH.
-          $vcpkgBin = Join-Path $env:VCPKG_TRIPLET_ROOT 'bin'
-          if (!(Test-Path $vcpkgBin)) { throw "vcpkg runtime DLL directory is missing: $vcpkgBin" }
-          $env:PATH = "$vcpkgBin;$env:PATH"
-          New-Item -ItemType Directory -Force package | Out-Null
-          cmake --install build --config Release --prefix package
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $apps = Get-ChildItem package -Filter *.exe -Recurse
-          if (!$apps) {
-            $app = Get-ChildItem build -Filter *.exe -Recurse |
-              Where-Object { $_.FullName -match '\\Release\\' } | Select-Object -First 1
-            if (!$app) { throw 'No launcher executable was produced.' }
-            Copy-Item $app.FullName package
-            $apps = Get-ChildItem package -Filter *.exe -Recurse
-          }
-          foreach ($app in $apps) {
-            & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime $app.FullName
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          Compress-Archive -Path 'package/*' -DestinationPath 'CREEP_CLIENT_12.0.0_Windows_x64.zip' -Force
+          $ErrorActionPreference = 'Stop'
+          $tripletBin = Join-Path $env:VCPKG_TRIPLET_ROOT 'bin'
+          if (!(Test-Path $tripletBin)) { throw "vcpkg DLL directory missing: $tripletBin" }
 
+          # Find the actual launcher output; do not run CMake's failing install-time DLL scanner.
+          $app = Get-ChildItem build -Filter 'creepclient.exe' -Recurse -File |
+            Where-Object { $_.FullName -match '\\Release\\' } |
+            Select-Object -First 1
+          if (!$app) {
+            $candidates = Get-ChildItem build -Filter '*.exe' -Recurse -File |
+              Where-Object { $_.FullName -match '\\Release\\' }
+            $candidates | ForEach-Object { Write-Host "EXE candidate: $($_.FullName)" }
+            throw 'creepclient.exe was not found in the Release build output.'
+          }
+
+          $package = Join-Path $env:GITHUB_WORKSPACE 'package'
+          if (Test-Path $package) { Remove-Item $package -Recurse -Force }
+          New-Item -ItemType Directory -Force $package | Out-Null
+          $destExe = Join-Path $package $app.Name
+          Copy-Item $app.FullName $destExe -Force
+
+          # Deploy Qt plugins and MSVC runtime beside the launcher.
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime $destExe
+          if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed to deploy Qt runtime files.' }
+
+          # Include vcpkg runtime DLLs (archive, cmark, zlib, qrencode, tomlplusplus).
+          $runtimeDlls = Get-ChildItem $tripletBin -Filter '*.dll' -File
+          if (!$runtimeDlls) { throw "No vcpkg runtime DLLs found in $tripletBin" }
+          foreach ($dll in $runtimeDlls) {
+            Copy-Item $dll.FullName $package -Force
+          }
+
+          $required = @('archive.dll','cmark.dll','libz.dll','qrencode.dll','tomlplusplus.dll')
+          foreach ($name in $required) {
+            if (!(Test-Path (Join-Path $package $name))) {
+              throw "Required runtime DLL was not packaged: $name"
+            }
+          }
+
+          # Keep any project-provided runtime data alongside the portable executable.
+          $shareDir = Join-Path $env:PROJECT_DIR 'share'
+          if (Test-Path $shareDir) {
+            Copy-Item $shareDir (Join-Path $package 'share') -Recurse -Force
+          }
+
+          # Verify the portable payload before creating the archive.
+          if (!(Test-Path $destExe)) { throw 'Portable executable is missing.' }
+          $dllCount = (Get-ChildItem $package -Filter '*.dll' -File).Count
+          if ($dllCount -lt 5) { throw "Portable package has too few DLLs: $dllCount" }
+          Compress-Archive -Path (Join-Path $package '*') -DestinationPath 'CREEP_CLIENT_12.0.0_Portable_Windows_x64.zip' -Force
+          if (!(Test-Path 'CREEP_CLIENT_12.0.0_Portable_Windows_x64.zip')) { throw 'Portable ZIP was not created.' }
+          Write-Host "Portable package ready: $destExe ($dllCount DLLs)"
+          
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v4
         with:
