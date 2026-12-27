@@ -171,6 +171,11 @@ jobs:
       - name: Package application
         shell: pwsh
         run: |
+          # CMake's install-time runtime dependency scanner uses PATH on Windows.
+          # vcpkg DLLs live in the triplet bin directory, not on the runner PATH.
+          $vcpkgBin = Join-Path $env:VCPKG_TRIPLET_ROOT 'bin'
+          if (!(Test-Path $vcpkgBin)) { throw "vcpkg runtime DLL directory is missing: $vcpkgBin" }
+          $env:PATH = "$vcpkgBin;$env:PATH"
           New-Item -ItemType Directory -Force package | Out-Null
           cmake --install build --config Release --prefix package
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
