@@ -28,6 +28,21 @@ jobs:
           modules: qtnetworkauth
           cache: true
 
+      - name: Install pkg-config for CMake
+        shell: pwsh
+        run: |
+          choco install pkgconfiglite --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Chocolatey could not install pkg-config.' }
+          $pkg = Get-Command pkg-config -ErrorAction SilentlyContinue
+          if (!$pkg) {
+            $pkg = Get-ChildItem 'C:\ProgramData\chocolatey\bin' -Filter 'pkg-config.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (!$pkg) { throw 'pkg-config.exe was not found after installation.' }
+          $pkgPath = if ($pkg.Source) { $pkg.Source } else { $pkg.FullName }
+          "PKG_CONFIG_EXECUTABLE=$pkgPath" | Out-File $env:GITHUB_ENV -Append
+          & $pkgPath --version
+          if ($LASTEXITCODE -ne 0) { throw 'pkg-config did not execute successfully.' }
+
       - name: Extract source and restore dependencies
         shell: pwsh
         run: |
