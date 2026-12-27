@@ -227,7 +227,7 @@ jobs:
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CREEP_CLIENT_12.0.0_Windows_x64
-          path: CREEP_CLIENT_12.0.0_Windows_x64.zip
+          name: CREEP_CLIENT_12.0.0_Portable_Windows_x64
+          path: CREEP_CLIENT_12.0.0_Portable_Windows_x64.zip
           if-no-files-found: error
           retention-days: 14
