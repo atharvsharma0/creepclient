@@ -67,6 +67,19 @@ jobs:
           if (!$cmarkConfig) { throw 'cmark-config.cmake was not found after vcpkg install.' }
           "CMARK_DIR=$($cmarkConfig.Directory.FullName)" | Out-File $env:GITHUB_ENV -Append
 
+      - name: Install QRencode dependency with vcpkg
+        shell: pwsh
+        run: |
+          $vcpkg = Join-Path $env:PROJECT_DIR 'cmake/vcpkg'
+          & (Join-Path $vcpkg 'vcpkg.exe') install libqrencode:x64-windows --disable-metrics
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libqrencode.' }
+          $triplet = Join-Path $vcpkg 'installed/x64-windows'
+          $qrHeader = Join-Path $triplet 'include'
+          $qrLibrary = Get-ChildItem -Path (Join-Path $triplet 'lib') -Filter '*qrencode*.lib' -File | Select-Object -First 1
+          if (!(Test-Path (Join-Path $qrHeader 'qrencode.h')) -or !$qrLibrary) { throw 'QRencode header or library was not installed.' }
+          "QR_LIBQRENCODE_INCLUDE_DIR=$qrHeader" | Out-File $env:GITHUB_ENV -Append
+          "QR_LIBQRENCODE_LIBRARY=$($qrLibrary.FullName)" | Out-File $env:GITHUB_ENV -Append
+
       - name: Install KDE Extra CMake Modules (ECM)
         shell: pwsh
         run: |
@@ -109,7 +122,9 @@ jobs:
           $prefixArg = "-DCMAKE_PREFIX_PATH:PATH=$prefixPath"
           $ecmDirArg = "-DECM_DIR:PATH=$($env:ECM_CMAKE_DIR)"
           $cmarkDirArg = "-Dcmark_DIR:PATH=$($env:CMARK_DIR)"
-          & cmake -S $env:PROJECT_DIR -B build -G 'Visual Studio 17 2022' -A x64 $prefixArg $ecmDirArg $cmarkDirArg
+          $qrIncludeArg = "-DLIBQRENCODE_INCLUDE_DIR:PATH=$($env:QR_LIBQRENCODE_INCLUDE_DIR)"
+          $qrLibraryArg = "-DLIBQRENCODE_LIBRARY:FILEPATH=$($env:QR_LIBQRENCODE_LIBRARY)"
+          & cmake -S $env:PROJECT_DIR -B build -G 'Visual Studio 17 2022' -A x64 $prefixArg $ecmDirArg $cmarkDirArg $qrIncludeArg $qrLibraryArg
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Release
