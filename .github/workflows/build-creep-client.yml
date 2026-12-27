@@ -1,4 +1,5 @@
 name: Build Creep Client Windows x64
+run-name: Creep Client Windows x64 build
 
 on:
   push:
