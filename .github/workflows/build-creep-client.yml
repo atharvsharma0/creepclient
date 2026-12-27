@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/build-creep-client.yml'
-      - 'CREEP_CLIENT_12.0.0_UI_MERGED_SOURCE.zip'
+      - 'CREEP_CLIENT_12.0.0_CRASH_HARDENED_SOURCE.zip'
   workflow_dispatch:
 
 permissions:
@@ -46,7 +46,7 @@ jobs:
       - name: Extract source and restore dependencies
         shell: pwsh
         run: |
-          $archive = 'CREEP_CLIENT_12.0.0_UI_MERGED_SOURCE.zip'
+          $archive = 'CREEP_CLIENT_12.0.0_CRASH_HARDENED_SOURCE.zip'
           if (!(Test-Path $archive)) { throw "Missing source archive: $archive" }
           Expand-Archive -LiteralPath $archive -DestinationPath source -Force
           $cmake = Get-ChildItem source -Filter CMakeLists.txt -Recurse |
