@@ -71,6 +71,21 @@ jobs:
             }
           }
 
+      - name: Inspect launcher layout and Java runtime selection
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:GITHUB_WORKSPACE 'source/PrismLauncher-develop/launcher'
+          if (!(Test-Path $root)) { throw "Launcher source folder not found: $root" }
+          $files = Get-ChildItem $root -Recurse -File | Where-Object { $_.Extension -in @('.cpp','.h','.ui') }
+          Write-Host '=== UI layout/sidebar source matches ==='
+          $uiHits = $files | Select-String -Pattern 'sidebar|sideBar|InstanceView|InstancePage|InstanceWindow|QSplitter|QDockWidget|navigationWidget|instance.*pane|pane.*instance' -CaseSensitive:$false
+          $uiHits | Select-Object -First 100 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
+          Write-Host '=== Java runtime selection source matches ==='
+          $javaHits = $files | Select-String -Pattern 'javaPath|javaExecutable|JavaVersion|javaVersion|JavaCheck|majorVersion|runtime.*download|download.*runtime|java.*version' -CaseSensitive:$false
+          $javaHits | Select-Object -First 100 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
+          Write-Host '=== Relevant UI filenames ==='
+          $files | Where-Object { $_.Name -match 'MainWindow|CreepHome|Instance|Java|Launch' } | ForEach-Object { Write-Host $_.FullName }
+
       - name: Install cmark dependency with vcpkg
         shell: pwsh
         run: |
