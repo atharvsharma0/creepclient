@@ -1,0 +1,111 @@
+name: Build Creep Client Windows x64
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-creep-client.yml'
+      - 'CREEP_CLIENT_12.0.0_UI_MERGED_SOURCE.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 6.8.3
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtnetworkauth
+          cache: true
+
+      - name: Extract source and restore dependencies
+        shell: pwsh
+        run: |
+          $archive = 'CREEP_CLIENT_12.0.0_UI_MERGED_SOURCE.zip'
+          if (!(Test-Path $archive)) { throw "Missing source archive: $archive" }
+          Expand-Archive -LiteralPath $archive -DestinationPath source -Force
+          $cmake = Get-ChildItem source -Filter CMakeLists.txt -Recurse |
+            Where-Object { Test-Path (Join-Path $_.Directory.FullName 'launcher') } |
+            Sort-Object { $_.FullName.Length } | Select-Object -First 1
+          if (!$cmake) { throw 'Could not locate the PrismLauncher CMake project.' }
+          $project = $cmake.Directory.FullName
+          "PROJECT_DIR=$project" | Out-File $env:GITHUB_ENV -Append
+          $deps = @(
+            @{ Path='libraries/libnbtplusplus'; Url='https://github.com/PrismLauncher/libnbtplusplus.git' },
+            @{ Path='cmake/vcpkg'; Url='https://github.com/microsoft/vcpkg.git' }
+          )
+          foreach ($dep in $deps) {
+            $dest = Join-Path $project $dep.Path
+            if (!(Test-Path (Join-Path $dest 'CMakeLists.txt'))) {
+              if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+              New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null
+              git clone --depth 1 $dep.Url $dest
+              if ($LASTEXITCODE -ne 0) { throw "Dependency clone failed: $($dep.Path)" }
+            }
+          }
+
+      - name: Apply known Windows compatibility fixes
+        shell: pwsh
+        run: |
+          $archiveWriter = Join-Path $env:PROJECT_DIR 'launcher/archive/ArchiveWriter.cpp'
+          if (Test-Path $archiveWriter) {
+            $s = Get-Content $archiveWriter -Raw
+            $s = $s.Replace('.arg(err.message())', '.arg(QString::fromStdString(err.message()))')
+            Set-Content $archiveWriter -Value $s -NoNewline
+          }
+          $main = Join-Path $env:PROJECT_DIR 'launcher/main.cpp'
+          if (Test-Path $main) {
+            $s = Get-Content $main -Raw
+            $s = $s.Replace('Q_INIT_RESOURCE(prismlauncher);', 'Q_INIT_RESOURCE(creepclient);')
+            Set-Content $main -Value $s -NoNewline
+          }
+
+      - name: Configure CMake
+        shell: pwsh
+        run: |
+          $args = @('-S', $env:PROJECT_DIR, '-B', 'build', '-G', 'Visual Studio 17 2022', '-A', 'x64', "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR")
+          cmake @args
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Release
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package application
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          cmake --install build --config Release --prefix package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $apps = Get-ChildItem package -Filter *.exe -Recurse
+          if (!$apps) {
+            $app = Get-ChildItem build -Filter *.exe -Recurse |
+              Where-Object { $_.FullName -match '\\Release\\' } | Select-Object -First 1
+            if (!$app) { throw 'No launcher executable was produced.' }
+            Copy-Item $app.FullName package
+            $apps = Get-ChildItem package -Filter *.exe -Recurse
+          }
+          foreach ($app in $apps) {
+            & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime $app.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Compress-Archive -Path 'package/*' -DestinationPath 'CREEP_CLIENT_12.0.0_Windows_x64.zip' -Force
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CREEP_CLIENT_12.0.0_Windows_x64
+          path: CREEP_CLIENT_12.0.0_Windows_x64.zip
+          if-no-files-found: error
+          retention-days: 14
