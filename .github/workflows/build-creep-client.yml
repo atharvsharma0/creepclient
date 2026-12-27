@@ -54,6 +54,19 @@ jobs:
             }
           }
 
+      - name: Install cmark dependency with vcpkg
+        shell: pwsh
+        run: |
+          $vcpkg = Join-Path $env:PROJECT_DIR 'cmake/vcpkg'
+          $bootstrap = Join-Path $vcpkg 'bootstrap-vcpkg.bat'
+          & $bootstrap -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed.' }
+          & (Join-Path $vcpkg 'vcpkg.exe') install cmark:x64-windows --disable-metrics
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install cmark.' }
+          $cmarkConfig = Get-ChildItem -Path (Join-Path $vcpkg 'installed/x64-windows') -Filter 'cmark-config.cmake' -Recurse -File | Select-Object -First 1
+          if (!$cmarkConfig) { throw 'cmark-config.cmake was not found after vcpkg install.' }
+          "CMARK_DIR=$($cmarkConfig.Directory.FullName)" | Out-File $env:GITHUB_ENV -Append
+
       - name: Install KDE Extra CMake Modules (ECM)
         shell: pwsh
         run: |
@@ -95,7 +108,8 @@ jobs:
           $prefixPath = "$($env:QT_ROOT_DIR);$($env:ECM_PREFIX)"
           $prefixArg = "-DCMAKE_PREFIX_PATH:PATH=$prefixPath"
           $ecmDirArg = "-DECM_DIR:PATH=$($env:ECM_CMAKE_DIR)"
-          & cmake -S $env:PROJECT_DIR -B build -G 'Visual Studio 17 2022' -A x64 $prefixArg $ecmDirArg
+          $cmarkDirArg = "-Dcmark_DIR:PATH=$($env:CMARK_DIR)"
+          & cmake -S $env:PROJECT_DIR -B build -G 'Visual Studio 17 2022' -A x64 $prefixArg $ecmDirArg $cmarkDirArg
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Release
