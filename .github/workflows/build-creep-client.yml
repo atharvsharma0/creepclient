@@ -9,6 +9,7 @@ on:
       - 'CREEP_CLIENT_12.0.0_CRASH_HARDENED_SOURCE.zip'
       - 'CREEP_CLIENT_12.0.0_STEP1_OFFLINE_DOWNLOAD_FIX.zip'
       - 'CREEP_CLIENT_13.0.0_UI_LAUNCH_SOURCE.zip'
+      - 'CREEP_CLIENT_13_purple_UI_source.zip'
       - 'v14/**'
   workflow_dispatch:
 
@@ -49,7 +50,7 @@ jobs:
       - name: Extract source and restore dependencies
         shell: pwsh
         run: |
-          $archive = 'CREEP_CLIENT_13.0.0_UI_LAUNCH_SOURCE.zip'
+          $archive = 'CREEP_CLIENT_13_purple_UI_source.zip'
           if (!(Test-Path $archive)) { throw "Missing source archive: $archive" }
           Expand-Archive -LiteralPath $archive -DestinationPath source -Force
           $cmake = Get-ChildItem source -Filter CMakeLists.txt -Recurse |
@@ -73,6 +74,7 @@ jobs:
           }
 
       - name: Apply Creep Client v14 home workspace
+        if: false # Build the uploaded purple UI source without replacing its UI.
         shell: pwsh
         run: |
           $customHeader = Join-Path $env:GITHUB_WORKSPACE 'v14/launcher/ui/CreepHome.h'
