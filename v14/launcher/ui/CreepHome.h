@@ -194,8 +194,6 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
     // launch action, selected-instance state and context actions stay in sync.
     auto selectInstance = [=](const QString& id) {
         auto* model = APPLICATION->instances();
-        auto* proxy = qobject_cast<QSortFilterProxyModel*>(instanceWidget->property("unused").isValid() ? nullptr : nullptr);
-        Q_UNUSED(proxy);
         auto* view = qobject_cast<InstanceView*>(instanceWidget);
         if (!view)
             view = instanceWidget->findChild<InstanceView*>();
