@@ -212,24 +212,22 @@ jobs:
             Set-Content $main -Value $s -NoNewline
           }
 
-      - name: Fix CreepHome lambda declaration for MSVC
+      - name: Fix CreepHome lambda declarations for MSVC
         shell: pwsh
         run: |
-          $header = Join-Path $env:GITHUB_WORKSPACE 'source/PrismLauncher-develop/launcher/ui/CreepHome.h'
+          $header = Join-Path $env:PROJECT_DIR 'launcher/ui/CreepHome.h'
           if (!(Test-Path $header)) { throw "CreepHome header not found: $header" }
-          $lines = [System.Collections.Generic.List[string]](Get-Content $header)
-          if ($lines.Count -lt 116) { throw "CreepHome.h is shorter than expected." }
-          $before = $lines[115]
-          $after = [regex]::Replace($before, '\bauto\s*\*\s*(\w+)\s*=', 'auto $1 =')
-          if ($after -eq $before) {
-            if ($before -notmatch '\bauto\s+(?!\*)') {
-              throw "Expected auto-pointer lambda declaration was not found at CreepHome.h:116. Actual line: $before"
-            }
+          $source = Get-Content $header -Raw
+          # Apply the MSVC compatibility adjustment only where a pointer-style auto
+          # declaration actually exists; do not depend on a fragile fixed line number.
+          $fixed = [regex]::Replace($source, '\bauto\s*\*\s*(\w+)\s*=', 'auto $1 =')
+          if ($fixed -ne $source) {
+            Set-Content -Path $header -Value $fixed -Encoding utf8 -NoNewline
+            Write-Host 'Applied pointer-auto compatibility adjustment to CreepHome.h.'
           } else {
-            $lines[115] = $after
-            Set-Content -Path $header -Value $lines -Encoding utf8
-            Write-Host "Patched CreepHome.h:116: $before -> $after"
+            Write-Host 'No pointer-auto declarations need adjustment; continuing.'
           }
+
       - name: Configure CMake
         shell: pwsh
         run: |
