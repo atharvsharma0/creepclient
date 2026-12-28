@@ -228,7 +228,9 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
             if (!instance) continue;
             const QString id = instance->id();
             const QString name = instance->name();
-            auto* profile = navButton(name, "creepProfileButton", profilePanel);
+            const QDir modsDir(QDir(instance->instanceRoot()).filePath("mods"));
+            const int modCount = modsDir.entryList(QStringList() << "*.jar", QDir::Files).size();
+            auto* profile = navButton(QString("%1\\n%2 mods").arg(name).arg(modCount), "creepProfileButton", profilePanel);
             profile->setIcon(APPLICATION->icons()->getIcon(instance->iconKey()));
             profile->setIconSize(QSize(34, 34));
             profile->setToolTip(name);
@@ -238,7 +240,7 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
             });
             profileList->addWidget(profile);
 
-            auto* modProfile = navButton(name + "   ›   Open profile mods", "creepModProfileButton", modsPage);
+            auto* modProfile = navButton(QString("%1   ·   %2 mods   ›   Open profile mods").arg(name).arg(modCount), "creepModProfileButton", modsPage);
             modProfile->setIcon(APPLICATION->icons()->getIcon(instance->iconKey()));
             QObject::connect(modProfile, &QPushButton::clicked, win, [=] {
                 selectInstance(id);
@@ -315,12 +317,7 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
         QToolTip { background:#14271a; color:#f0fff3; border:1px solid #4bd779; padding:7px; }
     )QSS");
 
-    auto* oldLayout = qobject_cast<QVBoxLayout*>(central->layout());
-    if (!oldLayout) {
-        oldLayout = new QVBoxLayout(central);
-        oldLayout->setContentsMargins(0,0,0,0);
-    }
-    oldLayout->addWidget(shell);
+    root->addWidget(shell);
     setPage(0);
 }
 } // namespace creep
