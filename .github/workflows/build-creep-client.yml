@@ -98,6 +98,26 @@ jobs:
           $branding = $files | Select-String -Pattern 'Prism Launcher|MultiMC|MultiMC.org|PrismLauncher' -CaseSensitive:$false
           $branding | Select-Object -First 120 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
 
+
+      - name: Capture exact Creep Client UI and branding source for redesign
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:GITHUB_WORKSPACE 'source/PrismLauncher-develop/launcher'
+          foreach ($relative in @('ui/MainWindow.cpp','ui/MainWindow.h','ui/MainWindow.ui','ui/CreepHome.h','ui/InstanceWindow.cpp','Application.cpp','Application.h')) {
+            $path = Join-Path $root $relative
+            if (Test-Path $path) {
+              Write-Host "===== CREEP SOURCE BEGIN: $relative ====="
+              Get-Content -LiteralPath $path -Raw | Write-Host
+              Write-Host "===== CREEP SOURCE END: $relative ====="
+            } else {
+              Write-Host "SOURCE NOT FOUND: $relative"
+            }
+          }
+          Write-Host '===== BRANDING MATCHES ====='
+          Get-ChildItem $root -Recurse -File | Where-Object { $_.Extension -in @('.cpp','.h','.ui','.qrc','.json','.txt') } |
+            Select-String -Pattern 'Prism Launcher|MultiMC|MultiMC.org|PrismLauncher' -CaseSensitive:$false |
+            Select-Object -First 180 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
+
       - name: Install cmark dependency with vcpkg
         shell: pwsh
         run: |
