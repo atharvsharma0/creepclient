@@ -85,6 +85,18 @@ jobs:
           $javaHits | Select-Object -First 100 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
           Write-Host '=== Relevant UI filenames ==='
           $files | Where-Object { $_.Name -match 'MainWindow|CreepHome|Instance|Java|Launch' } | ForEach-Object { Write-Host $_.FullName }
+          foreach ($relative in @('ui/MainWindow.cpp','ui/MainWindow.h','ui/MainWindow.ui','ui/CreepHome.h','minecraft/launch/AutoInstallJava.cpp','minecraft/launch/AutoInstallJava.h','launch/steps/CheckJava.cpp','minecraft/launch/VerifyJavaInstall.cpp')) {
+            $path = Join-Path $root $relative
+            if (Test-Path $path) {
+              Write-Host "=== SOURCE: $relative ==="
+              $content = Get-Content $path
+              $limit = [Math]::Min($content.Count, 420)
+              for ($i=0; $i -lt $limit; $i++) { Write-Host ("{0,4}: {1}" -f ($i+1), $content[$i]) }
+            }
+          }
+          Write-Host '=== BRANDING STRINGS ==='
+          $branding = $files | Select-String -Pattern 'Prism Launcher|MultiMC|MultiMC.org|PrismLauncher' -CaseSensitive:$false
+          $branding | Select-Object -First 120 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
 
       - name: Install cmark dependency with vcpkg
         shell: pwsh
