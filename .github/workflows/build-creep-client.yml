@@ -313,7 +313,7 @@ jobs:
           $dllCount = (Get-ChildItem $package -Filter '*.dll' -File).Count
           if ($dllCount -lt 5) { throw "Portable package has too few DLLs: $dllCount" }
           Compress-Archive -Path (Join-Path $package '*') -DestinationPath 'CREEP_CLIENT_14.0.0_Portable_Windows_x64.zip' -Force
-          if (!(Test-Path 'CREEP_CLIENT_13.0.0_Portable_Windows_x64.zip')) { throw 'Portable ZIP was not created.' }
+          if (!(Test-Path 'CREEP_CLIENT_14.0.0_Portable_Windows_x64.zip')) { throw 'Portable ZIP was not created.' }
           Write-Host "Portable package ready: $destExe ($dllCount DLLs)"
           Compress-Archive -Path (Join-Path $env:PROJECT_DIR '*') -DestinationPath 'CREEP_CLIENT_14.0.0_Source_Windows_x64.zip' -Force
           if (!(Test-Path 'CREEP_CLIENT_14.0.0_Source_Windows_x64.zip')) { throw 'The v14 source ZIP was not created.' }
@@ -322,7 +322,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: CREEP_CLIENT_14.0.0_Portable_Windows_x64
-          path: CREEP_CLIENT_13.0.0_Portable_Windows_x64.zip
+          path: CREEP_CLIENT_14.0.0_Portable_Windows_x64.zip
           if-no-files-found: error
           retention-days: 14
 
