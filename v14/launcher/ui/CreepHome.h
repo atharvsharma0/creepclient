@@ -50,8 +50,14 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
     if (!instanceWidget || !characterCard)
         return;
 
-    for (auto* bar : win->findChildren<QToolBar*>())
+    // Remove inherited toolbar dock handles as well as their visible controls.
+    const auto toolbars = win->findChildren<QToolBar*>();
+    for (auto* bar : toolbars) {
+        win->removeToolBar(bar);
         bar->hide();
+        bar->setParent(central);
+        bar->setFixedSize(0, 0);
+    }
     if (win->statusBar())
         win->statusBar()->hide();
     if (auto* menu = win->menuBar())
@@ -114,32 +120,13 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
     shellLayout->addWidget(top);
     shellLayout->addWidget(pages, 1);
 
-    // Home: profile picker on the left, actual live skin renderer in the centre.
-    auto* homeLayout = new QHBoxLayout(home);
+    // Full-width home workspace: no permanent profile sidebar.
+    auto* homeLayout = new QVBoxLayout(home);
     homeLayout->setContentsMargins(0, 0, 0, 0);
-    homeLayout->setSpacing(14);
-
-    auto* profilePanel = new QFrame(home);
-    profilePanel->setObjectName("creepProfilePanel");
-    profilePanel->setFixedWidth(255);
-    auto* profileLayout = new QVBoxLayout(profilePanel);
-    profileLayout->setContentsMargins(14, 16, 14, 14);
-    profileLayout->setSpacing(9);
-    auto* profileTitle = new QLabel("YOUR PROFILES", profilePanel);
-    profileTitle->setObjectName("creepSectionLabel");
-    profileLayout->addWidget(profileTitle);
-    auto* profileHint = new QLabel("Choose a Minecraft instance", profilePanel);
-    profileHint->setObjectName("creepMuted");
-    profileLayout->addWidget(profileHint);
-    auto* profileList = new QVBoxLayout;
-    profileList->setSpacing(8);
-    profileLayout->addLayout(profileList);
-    profileLayout->addWidget(navButton("+  Add instance", "creepAddInstance", profilePanel));
-    profileLayout->addStretch();
-    auto* profileStatus = new QLabel("●  Launcher ready", profilePanel);
-    profileStatus->setObjectName("creepReady");
-    profileLayout->addWidget(profileStatus);
-    homeLayout->addWidget(profilePanel, 0);
+    homeLayout->setSpacing(0);
+    characterCard->setMinimumWidth(0);
+    characterCard->setMaximumWidth(QWIDGETSIZE_MAX);
+    characterCard->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     homeLayout->addWidget(characterCard, 1);
 
     // The old instance list is retained as the full-width Instances page.
@@ -179,8 +166,6 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
     QObject::connect(skinsButton, &QPushButton::clicked, win, [=] {
         if (manageSkins) manageSkins->trigger();
     });
-    if (addInstance)
-        QObject::connect(profilePanel->findChild<QPushButton*>("creepAddInstance"), &QPushButton::clicked, addInstance, &QAction::trigger);
     if (settings) {
         auto* settingsButton = navButton("Settings", "creepTopNav", top);
         topLayout->insertWidget(topLayout->count() - 2, settingsButton);
@@ -216,10 +201,6 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
     };
 
     auto refreshProfiles = [=] {
-        while (auto* item = profileList->takeAt(0)) {
-            if (item->widget()) item->widget()->deleteLater();
-            delete item;
-        }
         while (auto* item = modsProfiles->takeAt(0)) {
             if (item->widget()) item->widget()->deleteLater();
             delete item;
@@ -232,16 +213,6 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
             const QString name = instance->name();
             const QDir modsDir(QDir(instance->instanceRoot()).filePath("mods"));
             const int modCount = modsDir.entryList(QStringList() << "*.jar", QDir::Files).size();
-            auto* profile = navButton(QString("%1\\n%2 mods").arg(name).arg(modCount), "creepProfileButton", profilePanel);
-            profile->setIcon(APPLICATION->icons()->getIcon(instance->iconKey()));
-            profile->setIconSize(QSize(34, 34));
-            profile->setToolTip(name);
-            QObject::connect(profile, &QPushButton::clicked, win, [=] {
-                selectInstance(id);
-                setPage(0);
-            });
-            profileList->addWidget(profile);
-
             auto* modProfile = navButton(QString("%1   ·   %2 mods   ›   Open profile mods").arg(name).arg(modCount), "creepModProfileButton", modsPage);
             modProfile->setIcon(APPLICATION->icons()->getIcon(instance->iconKey()));
             QObject::connect(modProfile, &QPushButton::clicked, win, [=] {
@@ -251,9 +222,9 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
             modsProfiles->addWidget(modProfile);
         }
         if (model->count() == 0) {
-            auto* empty = new QLabel("No profiles yet. Add an instance to get started.", profilePanel);
+            auto* empty = new QLabel("No instances yet. Use Add instance to get started.", modsPage);
             empty->setObjectName("creepMuted");
-            profileList->addWidget(empty);
+            modsProfiles->addWidget(empty);
         }
     };
 
@@ -299,13 +270,9 @@ inline void install(QMainWindow* win, QWidget* central, QHBoxLayout* root)
         #creepTopNav:hover { background:#182a1e; color:#effff2; border-color:#31563a; }
         #creepTopNavActive { background:#173b24; color:#aaffc0; border-color:#3e9c5b; }
         #creepTopAccount { background:#193d27; color:#c5ffd2; border:1px solid #3b8c51; border-radius:10px; padding:10px 15px; font-weight:800; }
-        #creepProfilePanel { background:#101a14; border:1px solid #293f30; border-radius:17px; }
-        #creepSectionLabel { color:#9db9a3; font-size:9pt; font-weight:900; letter-spacing:2px; }
         #creepMuted { color:#91a598; background:transparent; }
-        #creepReady { color:#68ed91; background:transparent; font-size:9pt; font-weight:700; }
-        #creepProfileButton,#creepModProfileButton { text-align:left; background:#142219; border:1px solid #2a4431; border-radius:11px; padding:12px; color:#e8f7eb; font-weight:700; }
-        #creepProfileButton:hover,#creepModProfileButton:hover { background:#1b3523; border-color:#4bc875; }
-        #creepAddInstance { text-align:left; background:#0d1711; border:1px dashed #3b744a; border-radius:10px; padding:11px; color:#aaf6bb; font-weight:700; }
+        #creepModProfileButton { text-align:left; background:#142219; border:1px solid #2a4431; border-radius:11px; padding:12px; color:#e8f7eb; font-weight:700; }
+        #creepModProfileButton:hover { background:#1b3523; border-color:#4bc875; }
         #creepPageHeading { color:#effff2; font-size:22pt; font-weight:900; padding:5px 2px 12px; background:transparent; }
         #creepSessionTimer { color:#9cf5b1; background:transparent; font-size:9pt; font-weight:800; letter-spacing:1px; qproperty-alignment: 'AlignCenter'; }
         #creepCharacterCard { background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #101b14,stop:0.55 #0d1711,stop:1 #14251a); border:1px solid #3a7650; border-radius:20px; }
