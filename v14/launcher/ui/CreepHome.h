@@ -3,6 +3,8 @@
 // The existing Qt launcher, account manager, instance model and skin renderer remain authoritative.
 #include <QtWidgets>
 #include <QSortFilterProxyModel>
+#include <QDir>
+#include <QElapsedTimer>
 #include "Application.h"
 #include "InstanceList.h"
 #include "icons/IconList.h"
