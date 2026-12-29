@@ -11,6 +11,7 @@ on:
       - 'CREEP_CLIENT_13.0.0_UI_LAUNCH_SOURCE.zip'
       - 'CREEP_CLIENT_13_purple_UI_source.zip'
       - 'CREEP_CLIENT_13_green_UI_source.zip'
+      - 'CREEP_CLIENT_13_3D_skin_source.zip'
       - 'v14/**'
   workflow_dispatch:
 
@@ -51,7 +52,7 @@ jobs:
       - name: Extract source and restore dependencies
         shell: pwsh
         run: |
-          $archive = 'CREEP_CLIENT_13_green_UI_source.zip'
+          $archive = 'CREEP_CLIENT_13_3D_skin_source.zip'
           if (!(Test-Path $archive)) { throw "Missing source archive: $archive" }
           Expand-Archive -LiteralPath $archive -DestinationPath source -Force
           $cmake = Get-ChildItem source -Filter CMakeLists.txt -Recurse |
