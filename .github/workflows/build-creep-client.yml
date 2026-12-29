@@ -12,6 +12,7 @@ on:
       - 'CREEP_CLIENT_13_purple_UI_source.zip'
       - 'CREEP_CLIENT_13_green_UI_source.zip'
       - 'CREEP_CLIENT_13_3D_skin_source.zip'
+      - 'CREEP_CLIENT_DISCORD_RPC_OFFLINE_ACCOUNT_PATCH.zip'
       - 'v14/**'
   workflow_dispatch:
 
@@ -52,7 +53,7 @@ jobs:
       - name: Extract source and restore dependencies
         shell: pwsh
         run: |
-          $archive = 'CREEP_CLIENT_13_3D_skin_source.zip'
+          $archive = 'CREEP_CLIENT_DISCORD_RPC_OFFLINE_ACCOUNT_PATCH.zip'
           if (!(Test-Path $archive)) { throw "Missing source archive: $archive" }
           Expand-Archive -LiteralPath $archive -DestinationPath source -Force
           $cmake = Get-ChildItem source -Filter CMakeLists.txt -Recurse |
@@ -91,7 +92,7 @@ jobs:
       - name: Inspect launcher layout and Java runtime selection
         shell: pwsh
         run: |
-          $root = Join-Path $env:GITHUB_WORKSPACE 'source/PrismLauncher-develop/launcher'
+          $root = Join-Path $env:PROJECT_DIR 'launcher'
           if (!(Test-Path $root)) { throw "Launcher source folder not found: $root" }
           $files = Get-ChildItem $root -Recurse -File | Where-Object { $_.Extension -in @('.cpp','.h','.ui') }
           Write-Host '=== UI layout/sidebar source matches ==='
