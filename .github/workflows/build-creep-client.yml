@@ -1,18 +1,12 @@
-name: Build Creep Client Windows x64
-run-name: Creep Client Windows x64 build
+name: Build Creep Client Fabric Mod
+run-name: Fabric 1.21.11 mod build
 
 on:
   push:
     branches: [main]
     paths:
       - '.github/workflows/build-creep-client.yml'
-      - 'CREEP_CLIENT_12.0.0_CRASH_HARDENED_SOURCE.zip'
-      - 'CREEP_CLIENT_12.0.0_STEP1_OFFLINE_DOWNLOAD_FIX.zip'
-      - 'CREEP_CLIENT_13.0.0_UI_LAUNCH_SOURCE.zip'
-      - 'CREEP_CLIENT_13_purple_UI_source.zip'
-      - 'CREEP_CLIENT_13_green_UI_source.zip'
       - 'CREEP_Client_Fabric_1.21.11_Source.zip'
-      - 'v14/**'
   workflow_dispatch:
 
 permissions:
@@ -22,318 +16,84 @@ jobs:
   build:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Install Qt 6.8.3
-        uses: jurplel/install-qt-action@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
         with:
-          version: '6.8.3'
-          host: windows
-          target: desktop
-          arch: win64_msvc2022_64
-          modules: qtnetworkauth
-          cache: true
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
 
-      - name: Install pkg-config for CMake
+      - name: Extract Fabric mod source
         shell: pwsh
         run: |
-          choco install pkgconfiglite --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { throw 'Chocolatey could not install pkg-config.' }
-          $pkg = Get-Command pkg-config -ErrorAction SilentlyContinue
-          if (!$pkg) {
-            $pkg = Get-ChildItem 'C:\ProgramData\chocolatey\bin' -Filter 'pkg-config.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          $archive = Join-Path $env:GITHUB_WORKSPACE 'CREEP_Client_Fabric_1.21.11_Source.zip'
+          if (!(Test-Path $archive)) { throw "Source ZIP not found: $archive" }
+          $extract = Join-Path $env:RUNNER_TEMP 'fabric-mod-source'
+          if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
+          New-Item -ItemType Directory -Path $extract | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+
+          $gradleFiles = Get-ChildItem $extract -Recurse -File |
+            Where-Object { $_.Name -in @('build.gradle','build.gradle.kts') } |
+            Sort-Object { $_.FullName.Length }
+          if (!$gradleFiles) {
+            Write-Host 'Extracted source files:'
+            Get-ChildItem $extract -Recurse -File | Select-Object -First 100 -ExpandProperty FullName
+            throw 'No Gradle build.gradle or build.gradle.kts found. This ZIP does not contain a Gradle mod project.'
           }
-          if (!$pkg) { throw 'pkg-config.exe was not found after installation.' }
-          $pkgPath = if ($pkg.Source) { $pkg.Source } else { $pkg.FullName }
-          "PKG_CONFIG_EXECUTABLE=$pkgPath" | Out-File $env:GITHUB_ENV -Append
-          & $pkgPath --version
-          if ($LASTEXITCODE -ne 0) { throw 'pkg-config did not execute successfully.' }
 
-      - name: Extract source and restore dependencies
+          $project = $gradleFiles[0].Directory.FullName
+          $wrapper = Join-Path $project 'gradlew.bat'
+          if (!(Test-Path $wrapper)) {
+            Write-Host "Gradle project found at $project, but gradlew.bat is missing."
+            Get-ChildItem $project -Force | Select-Object Name,Mode
+            throw 'Gradle wrapper is required to build reproducibly; gradlew.bat was not included.'
+          }
+
+          "MOD_PROJECT_DIR=$project" | Out-File $env:GITHUB_ENV -Append
+          "MOD_GRADLE_WRAPPER=$wrapper" | Out-File $env:GITHUB_ENV -Append
+          Write-Host "Fabric mod project: $project"
+          Write-Host "Gradle wrapper: $wrapper"
+
+      - name: Build Fabric mod JAR
         shell: pwsh
         run: |
-          $archive = 'CREEP_Client_Fabric_1.21.11_Source.zip'
-          if (!(Test-Path $archive)) { throw "Missing source archive: $archive" }
-          Expand-Archive -LiteralPath $archive -DestinationPath source -Force
-          $cmake = Get-ChildItem source -Filter CMakeLists.txt -Recurse |
-            Where-Object { Test-Path (Join-Path $_.Directory.FullName 'launcher') } |
-            Sort-Object { $_.FullName.Length } | Select-Object -First 1
-          if (!$cmake) { throw 'Could not locate the PrismLauncher CMake project.' }
-          $project = $cmake.Directory.FullName
-          "PROJECT_DIR=$project" | Out-File $env:GITHUB_ENV -Append
-          $deps = @(
-            @{ Path='libraries/libnbtplusplus'; Url='https://github.com/PrismLauncher/libnbtplusplus.git' },
-            @{ Path='cmake/vcpkg'; Url='https://github.com/microsoft/vcpkg.git' }
-          )
-          foreach ($dep in $deps) {
-            $dest = Join-Path $project $dep.Path
-            if (!(Test-Path (Join-Path $dest 'CMakeLists.txt'))) {
-              if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
-              New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null
-              git clone --depth 1 $dep.Url $dest
-              if ($LASTEXITCODE -ne 0) { throw "Dependency clone failed: $($dep.Path)" }
+          Set-Location $env:MOD_PROJECT_DIR
+          & $env:MOD_GRADLE_WRAPPER build --no-daemon --stacktrace
+          if ($LASTEXITCODE -ne 0) { throw "Gradle build failed with exit code $LASTEXITCODE" }
+
+      - name: Verify mod JAR
+        shell: pwsh
+        run: |
+          $jars = Get-ChildItem $env:MOD_PROJECT_DIR -Path (Join-Path $env:MOD_PROJECT_DIR '**/build/libs/*.jar') -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch '(sources|javadoc|dev)\.jar$' }
+          if (!$jars) {
+            $jars = Get-ChildItem (Join-Path $env:MOD_PROJECT_DIR 'build/libs') -Filter '*.jar' -File -ErrorAction SilentlyContinue
+          }
+          if (!$jars) { throw 'Gradle completed but no mod JAR was found under build/libs.' }
+
+          $valid = @()
+          foreach ($jar in $jars) {
+            $entries = & jar tf $jar.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Could not inspect JAR: $($jar.Name)" }
+            if ($entries -contains 'fabric.mod.json') {
+              $valid += $jar
+              Write-Host "Verified Fabric mod metadata in: $($jar.FullName)"
             }
           }
+          if (!$valid) { throw 'No output JAR contains fabric.mod.json; refusing to publish a non-mod artifact.' }
+          $out = Join-Path $env:GITHUB_WORKSPACE 'mod-artifact'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          foreach ($jar in $valid) { Copy-Item $jar.FullName $out -Force }
+          Get-ChildItem $out -Filter '*.jar' | Select-Object Name,Length
 
-      - name: Apply Creep Client v14 home workspace
-        if: false # Build the uploaded Fabric 1.21.11 source without replacing its UI.
-        shell: pwsh
-        run: |
-          $customHeader = Join-Path $env:GITHUB_WORKSPACE 'v14/launcher/ui/CreepHome.h'
-          if (!(Test-Path $customHeader)) { throw "Creep Client v14 UI source is missing: $customHeader" }
-          $targetHeader = Join-Path $env:PROJECT_DIR 'launcher/ui/CreepHome.h'
-          Copy-Item -LiteralPath $customHeader -Destination $targetHeader -Force
-          if (!(Select-String -Path $targetHeader -Pattern 'Creep Client v14 home workspace' -Quiet)) {
-            throw 'The v14 UI header was not copied into the launcher source.'
-          }
-          Write-Host 'Applied the v14 profile rail, central live skin stage, Play control, and emerald theme.'
-
-      - name: Inspect launcher layout and Java runtime selection
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:GITHUB_WORKSPACE 'source/PrismLauncher-develop/launcher'
-          if (!(Test-Path $root)) { throw "Launcher source folder not found: $root" }
-          $files = Get-ChildItem $root -Recurse -File | Where-Object { $_.Extension -in @('.cpp','.h','.ui') }
-          Write-Host '=== UI layout/sidebar source matches ==='
-          $uiHits = $files | Select-String -Pattern 'sidebar|sideBar|InstanceView|InstancePage|InstanceWindow|QSplitter|QDockWidget|navigationWidget|instance.*pane|pane.*instance' -CaseSensitive:$false
-          $uiHits | Select-Object -First 100 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
-          Write-Host '=== Java runtime selection source matches ==='
-          $javaHits = $files | Select-String -Pattern 'javaPath|javaExecutable|JavaVersion|javaVersion|JavaCheck|majorVersion|runtime.*download|download.*runtime|java.*version' -CaseSensitive:$false
-          $javaHits | Select-Object -First 100 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
-          Write-Host '=== Relevant UI filenames ==='
-          $files | Where-Object { $_.Name -match 'MainWindow|CreepHome|Instance|Java|Launch' } | ForEach-Object { Write-Host $_.FullName }
-          foreach ($relative in @('ui/MainWindow.cpp','ui/MainWindow.h','ui/MainWindow.ui','ui/CreepHome.h','minecraft/launch/AutoInstallJava.cpp','minecraft/launch/AutoInstallJava.h','launch/steps/CheckJava.cpp','minecraft/launch/VerifyJavaInstall.cpp')) {
-            $path = Join-Path $root $relative
-            if (Test-Path $path) {
-              Write-Host "=== SOURCE: $relative ==="
-              $content = Get-Content $path
-              $limit = [Math]::Min($content.Count, 420)
-              for ($i=0; $i -lt $limit; $i++) { Write-Host ("{0,4}: {1}" -f ($i+1), $content[$i]) }
-            }
-          }
-          Write-Host '=== BRANDING STRINGS ==='
-          $branding = $files | Select-String -Pattern 'Prism Launcher|MultiMC|MultiMC.org|PrismLauncher' -CaseSensitive:$false
-          $branding | Select-Object -First 120 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
-
-
-      - name: Capture exact Creep Client UI and branding source for redesign
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:GITHUB_WORKSPACE 'source/PrismLauncher-develop/launcher'
-          foreach ($relative in @('ui/MainWindow.cpp','ui/MainWindow.h','ui/MainWindow.ui','ui/CreepHome.h','ui/InstanceWindow.cpp','Application.cpp','Application.h')) {
-            $path = Join-Path $root $relative
-            if (Test-Path $path) {
-              Write-Host "===== CREEP SOURCE BEGIN: $relative ====="
-              Get-Content -LiteralPath $path -Raw | Write-Host
-              Write-Host "===== CREEP SOURCE END: $relative ====="
-            } else {
-              Write-Host "SOURCE NOT FOUND: $relative"
-            }
-          }
-          Write-Host '===== BRANDING MATCHES ====='
-          Get-ChildItem $root -Recurse -File | Where-Object { $_.Extension -in @('.cpp','.h','.ui','.qrc','.json','.txt') } |
-            Select-String -Pattern 'Prism Launcher|MultiMC|MultiMC.org|PrismLauncher' -CaseSensitive:$false |
-            Select-Object -First 180 | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $_.Path,$_.LineNumber,$_.Line.Trim()) }
-
-      - name: Install cmark dependency with vcpkg
-        shell: pwsh
-        run: |
-          $vcpkg = Join-Path $env:PROJECT_DIR 'cmake/vcpkg'
-          $bootstrap = Join-Path $vcpkg 'bootstrap-vcpkg.bat'
-          & $bootstrap -disableMetrics
-          if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed.' }
-          & (Join-Path $vcpkg 'vcpkg.exe') install cmark:x64-windows --disable-metrics
-          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install cmark.' }
-          $cmarkConfig = Get-ChildItem -Path (Join-Path $vcpkg 'installed/x64-windows') -Filter 'cmark-config.cmake' -Recurse -File | Select-Object -First 1
-          if (!$cmarkConfig) { throw 'cmark-config.cmake was not found after vcpkg install.' }
-          "CMARK_DIR=$($cmarkConfig.Directory.FullName)" | Out-File $env:GITHUB_ENV -Append
-
-      - name: Install QRencode dependency with vcpkg
-        shell: pwsh
-        run: |
-          $vcpkg = Join-Path $env:PROJECT_DIR 'cmake/vcpkg'
-          & (Join-Path $vcpkg 'vcpkg.exe') install libqrencode:x64-windows --disable-metrics
-          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libqrencode.' }
-          $triplet = Join-Path $vcpkg 'installed/x64-windows'
-          $qrHeader = Join-Path $triplet 'include'
-          $qrLibrary = Get-ChildItem -Path (Join-Path $triplet 'lib') -Filter '*qrencode*.lib' -File | Select-Object -First 1
-          if (!(Test-Path (Join-Path $qrHeader 'qrencode.h')) -or !$qrLibrary) { throw 'QRencode header or library was not installed.' }
-          "QR_LIBQRENCODE_INCLUDE_DIR=$qrHeader" | Out-File $env:GITHUB_ENV -Append
-          "QR_LIBQRENCODE_LIBRARY=$($qrLibrary.FullName)" | Out-File $env:GITHUB_ENV -Append
-
-      - name: Install LibArchive dependency with vcpkg
-        shell: pwsh
-        run: |
-          $vcpkg = Join-Path $env:PROJECT_DIR 'cmake/vcpkg'
-          & (Join-Path $vcpkg 'vcpkg.exe') install libarchive:x64-windows tomlplusplus:x64-windows --disable-metrics
-          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libarchive and tomlplusplus.' }
-          $triplet = Join-Path $vcpkg 'installed/x64-windows'
-          $tomlConfig = Get-ChildItem -Path (Join-Path $triplet 'share/tomlplusplus') -Filter '*config.cmake' -Recurse -File | Select-Object -First 1
-          if (!$tomlConfig) { throw 'tomlplusplus CMake package config was not installed.' }
-          "VCPKG_TRIPLET_ROOT=$triplet" | Out-File $env:GITHUB_ENV -Append
-          $pcDir = Join-Path $triplet 'lib/pkgconfig'
-          $pcFile = Join-Path $pcDir 'libarchive.pc'
-          if (!(Test-Path $pcFile)) { throw "libarchive.pc was not installed at $pcFile" }
-          $existing = $env:PKG_CONFIG_PATH
-          $pkgPath = if ([string]::IsNullOrWhiteSpace($existing)) { $pcDir } else { "$pcDir;$existing" }
-          "PKG_CONFIG_PATH=$pkgPath" | Out-File $env:GITHUB_ENV -Append
-          $env:PKG_CONFIG_PATH = $pkgPath
-          & $env:PKG_CONFIG_EXECUTABLE --modversion libarchive
-          if ($LASTEXITCODE -ne 0) { throw 'pkg-config could not resolve the libarchive module.' }
-
-      - name: Install KDE Extra CMake Modules (ECM)
-        shell: pwsh
-        run: |
-          $ecmSource = Join-Path $env:RUNNER_TEMP 'extra-cmake-modules'
-          $ecmInstall = Join-Path $env:RUNNER_TEMP 'ecm-install'
-          git clone --depth 1 https://github.com/KDE/extra-cmake-modules.git $ecmSource
-          if ($LASTEXITCODE -ne 0) { throw 'Could not download KDE Extra CMake Modules.' }
-          $ecmBuild = Join-Path $env:RUNNER_TEMP 'ecm-build'
-          $ecmPrefixArg = "-DCMAKE_INSTALL_PREFIX:PATH=$($ecmInstall)"
-          & cmake -S $ecmSource -B $ecmBuild $ecmPrefixArg -DBUILD_TESTING:BOOL=OFF
-          if ($LASTEXITCODE -ne 0) { throw 'Could not configure KDE Extra CMake Modules.' }
-          & cmake --install $ecmBuild
-          if ($LASTEXITCODE -ne 0) { throw 'Could not install KDE Extra CMake Modules.' }
-          $ecmConfig = Get-ChildItem -Path $ecmInstall -Filter 'ECMConfig.cmake' -Recurse -File | Select-Object -First 1
-          if (!$ecmConfig) { throw "ECMConfig.cmake was not found anywhere under $ecmInstall" }
-          $ecmCmakeDir = $ecmConfig.Directory.FullName
-          "ECM_PREFIX=$ecmInstall" | Out-File $env:GITHUB_ENV -Append
-          "ECM_CMAKE_DIR=$ecmCmakeDir" | Out-File $env:GITHUB_ENV -Append
-
-      - name: Apply known Windows compatibility fixes
-        shell: pwsh
-        run: |
-          $archiveWriter = Join-Path $env:PROJECT_DIR 'launcher/archive/ArchiveWriter.cpp'
-          if (Test-Path $archiveWriter) {
-            $s = Get-Content $archiveWriter -Raw
-            $s = $s.Replace('.arg(err.message())', '.arg(QString::fromStdString(err.message()))')
-            Set-Content $archiveWriter -Value $s -NoNewline
-          }
-          $main = Join-Path $env:PROJECT_DIR 'launcher/main.cpp'
-          if (Test-Path $main) {
-            $s = Get-Content $main -Raw
-            $s = $s.Replace('Q_INIT_RESOURCE(prismlauncher);', 'Q_INIT_RESOURCE(creepclient);')
-            Set-Content $main -Value $s -NoNewline
-          }
-
-      - name: Fix CreepHome lambda declarations for MSVC
-        shell: pwsh
-        run: |
-          $header = Join-Path $env:PROJECT_DIR 'launcher/ui/CreepHome.h'
-          if (!(Test-Path $header)) { throw "CreepHome header not found: $header" }
-          $source = Get-Content $header -Raw
-          # Apply the MSVC compatibility adjustment only where a pointer-style auto
-          # declaration actually exists; do not depend on a fragile fixed line number.
-          $fixed = [regex]::Replace($source, '\bauto\s*\*\s*(\w+)\s*=', 'auto $1 =')
-          if ($fixed -ne $source) {
-            Set-Content -Path $header -Value $fixed -Encoding utf8 -NoNewline
-            Write-Host 'Applied pointer-auto compatibility adjustment to CreepHome.h.'
-          } else {
-            Write-Host 'No pointer-auto declarations need adjustment; continuing.'
-          }
-
-      - name: Configure CMake
-        shell: pwsh
-        run: |
-          $prefixPath = "$($env:QT_ROOT_DIR);$($env:ECM_PREFIX);$($env:VCPKG_TRIPLET_ROOT)"
-          $prefixArg = "-DCMAKE_PREFIX_PATH:PATH=$prefixPath"
-          $ecmDirArg = "-DECM_DIR:PATH=$($env:ECM_CMAKE_DIR)"
-          $cmarkDirArg = "-Dcmark_DIR:PATH=$($env:CMARK_DIR)"
-          $qrIncludeArg = "-DLIBQRENCODE_INCLUDE_DIR:PATH=$($env:QR_LIBQRENCODE_INCLUDE_DIR)"
-          $qrLibraryArg = "-DLIBQRENCODE_LIBRARY:FILEPATH=$($env:QR_LIBQRENCODE_LIBRARY)"
-          & cmake -S $env:PROJECT_DIR -B build -G 'Visual Studio 17 2022' -A x64 $prefixArg $ecmDirArg $cmarkDirArg $qrIncludeArg $qrLibraryArg
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Build Release
-        shell: pwsh
-        run: |
-          cmake --build build --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Package portable application
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $tripletBin = Join-Path $env:VCPKG_TRIPLET_ROOT 'bin'
-          if (!(Test-Path $tripletBin)) { throw "vcpkg DLL directory missing: $tripletBin" }
-
-          # Find the actual launcher output; do not run CMake's failing install-time DLL scanner.
-          $app = Get-ChildItem build -Filter 'creepclient.exe' -Recurse -File |
-            Where-Object { $_.FullName -match '\\Release\\' } |
-            Select-Object -First 1
-          if (!$app) {
-            $candidates = Get-ChildItem build -Filter '*.exe' -Recurse -File |
-              Where-Object { $_.FullName -match '\\Release\\' }
-            $candidates | ForEach-Object { Write-Host "EXE candidate: $($_.FullName)" }
-            throw 'creepclient.exe was not found in the Release build output.'
-          }
-
-          $package = Join-Path $env:GITHUB_WORKSPACE 'package'
-          if (Test-Path $package) { Remove-Item $package -Recurse -Force }
-          New-Item -ItemType Directory -Force $package | Out-Null
-          $destExe = Join-Path $package $app.Name
-          Copy-Item $app.FullName $destExe -Force
-
-          # Package the complete Java launcher bridge payload.
-          $builtJars = Join-Path $env:GITHUB_WORKSPACE 'build/jars'
-          if (!(Test-Path $builtJars)) { throw "Build JAR directory is missing: $builtJars" }
-          $jarDir = Join-Path $package 'jars'
-          New-Item -ItemType Directory -Force $jarDir | Out-Null
-          $jarFiles = Get-ChildItem $builtJars -Filter '*.jar' -File
-          if (!$jarFiles) { throw "No launcher JARs were generated in $builtJars" }
-          foreach ($jar in $jarFiles) { Copy-Item $jar.FullName $jarDir -Force }
-          foreach ($name in @('JavaCheck.jar', 'NewLaunch.jar')) {
-            if (!(Test-Path (Join-Path $jarDir $name))) {
-              throw "Required launcher library missing from package: $name"
-            }
-          }
-          Write-Host "Packaged launcher JARs: $($jarFiles.Name -join ', ')"
-          # Deploy Qt plugins and MSVC runtime beside the launcher.
-          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime $destExe
-          if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed to deploy Qt runtime files.' }
-
-          # Include vcpkg runtime DLLs (archive, cmark, zlib, qrencode, tomlplusplus).
-          $runtimeDlls = Get-ChildItem $tripletBin -Filter '*.dll' -File
-          if (!$runtimeDlls) { throw "No vcpkg runtime DLLs found in $tripletBin" }
-          foreach ($dll in $runtimeDlls) {
-            Copy-Item $dll.FullName $package -Force
-          }
-
-          $required = @('archive.dll','cmark.dll','libz.dll','qrencode.dll','tomlplusplus.dll')
-          foreach ($name in $required) {
-            if (!(Test-Path (Join-Path $package $name))) {
-              throw "Required runtime DLL was not packaged: $name"
-            }
-          }
-
-          # Keep any project-provided runtime data alongside the portable executable.
-          $shareDir = Join-Path $env:PROJECT_DIR 'share'
-          if (Test-Path $shareDir) {
-            Copy-Item $shareDir (Join-Path $package 'share') -Recurse -Force
-          }
-
-          # Verify the portable payload before creating the archive.
-          if (!(Test-Path $destExe)) { throw 'Portable executable is missing.' }
-          $dllCount = (Get-ChildItem $package -Filter '*.dll' -File).Count
-          if ($dllCount -lt 5) { throw "Portable package has too few DLLs: $dllCount" }
-          Compress-Archive -Path (Join-Path $package '*') -DestinationPath 'CREEP_CLIENT_14.0.0_Portable_Windows_x64.zip' -Force
-          if (!(Test-Path 'CREEP_CLIENT_14.0.0_Portable_Windows_x64.zip')) { throw 'Portable ZIP was not created.' }
-          Write-Host "Portable package ready: $destExe ($dllCount DLLs)"
-          Compress-Archive -Path (Join-Path $env:PROJECT_DIR '*') -DestinationPath 'CREEP_CLIENT_14.0.0_Source_Windows_x64.zip' -Force
-          if (!(Test-Path 'CREEP_CLIENT_14.0.0_Source_Windows_x64.zip')) { throw 'The v14 source ZIP was not created.' }
-          
-      - name: Upload Windows build artifact
+      - name: Upload Fabric mod JAR
         uses: actions/upload-artifact@v4
         with:
-          name: CREEP_CLIENT_14.0.0_Portable_Windows_x64
-          path: CREEP_CLIENT_14.0.0_Portable_Windows_x64.zip
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload v14 source code
-        uses: actions/upload-artifact@v4
-        with:
-          name: CREEP_CLIENT_14.0.0_Source_Windows_x64
-          path: CREEP_CLIENT_14.0.0_Source_Windows_x64.zip
+          name: Creep-Client-Fabric-1.21.11-Mod
+          path: mod-artifact/*.jar
           if-no-files-found: error
           retention-days: 14
