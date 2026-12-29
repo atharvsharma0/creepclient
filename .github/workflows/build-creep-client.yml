@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -67,12 +67,13 @@ jobs:
       - name: Verify mod JAR
         shell: pwsh
         run: |
-          $jars = Get-ChildItem -Path $env:MOD_PROJECT_DIR -Filter '*.jar' -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.DirectoryName -match '[\\/]build[\\/]libs
-          if (!$jars) {
-            $jars = Get-ChildItem (Join-Path $env:MOD_PROJECT_DIR 'build/libs') -Filter '*.jar' -File -ErrorAction SilentlyContinue
+          $libDirs = Get-ChildItem -Path $env:MOD_PROJECT_DIR -Directory -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -eq 'libs' -and $_.Parent.Name -eq 'build' }
+          $jars = foreach ($dir in $libDirs) {
+            Get-ChildItem -Path $dir.FullName -Filter '*.jar' -File -ErrorAction SilentlyContinue
           }
-          if (!$jars) { throw 'Gradle completed but no mod JAR was found under build/libs.' }
+          $jars = @($jars | Where-Object { $_.Name -notmatch '(sources|javadoc|dev)\.jar$' })
+          if (!$jars) { throw 'Gradle completed but no candidate JAR was found under build/libs.' }
 
           $valid = @()
           foreach ($jar in $jars) {
@@ -84,62 +85,7 @@ jobs:
             }
           }
           if (!$valid) { throw 'No output JAR contains fabric.mod.json; refusing to publish a non-mod artifact.' }
-          $out = Join-Path $env:GITHUB_WORKSPACE 'mod-artifact'
-          New-Item -ItemType Directory -Force $out | Out-Null
-          foreach ($jar in $valid) { Copy-Item $jar.FullName $out -Force }
-          Get-ChildItem $out -Filter '*.jar' | Select-Object Name,Length
 
-      - name: Upload Fabric mod JAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: Creep-Client-Fabric-1.21.11-Mod
-          path: mod-artifact/*.jar
-          if-no-files-found: error
-          retention-days: 14
- -and $_.Name -notmatch '(sources|javadoc|dev)\.jar
-          if (!$jars) {
-            $jars = Get-ChildItem (Join-Path $env:MOD_PROJECT_DIR 'build/libs') -Filter '*.jar' -File -ErrorAction SilentlyContinue
-          }
-          if (!$jars) { throw 'Gradle completed but no mod JAR was found under build/libs.' }
-
-          $valid = @()
-          foreach ($jar in $jars) {
-            $entries = & jar tf $jar.FullName
-            if ($LASTEXITCODE -ne 0) { throw "Could not inspect JAR: $($jar.Name)" }
-            if ($entries -contains 'fabric.mod.json') {
-              $valid += $jar
-              Write-Host "Verified Fabric mod metadata in: $($jar.FullName)"
-            }
-          }
-          if (!$valid) { throw 'No output JAR contains fabric.mod.json; refusing to publish a non-mod artifact.' }
-          $out = Join-Path $env:GITHUB_WORKSPACE 'mod-artifact'
-          New-Item -ItemType Directory -Force $out | Out-Null
-          foreach ($jar in $valid) { Copy-Item $jar.FullName $out -Force }
-          Get-ChildItem $out -Filter '*.jar' | Select-Object Name,Length
-
-      - name: Upload Fabric mod JAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: Creep-Client-Fabric-1.21.11-Mod
-          path: mod-artifact/*.jar
-          if-no-files-found: error
-          retention-days: 14
- }
-          if (!$jars) {
-            $jars = Get-ChildItem (Join-Path $env:MOD_PROJECT_DIR 'build/libs') -Filter '*.jar' -File -ErrorAction SilentlyContinue
-          }
-          if (!$jars) { throw 'Gradle completed but no mod JAR was found under build/libs.' }
-
-          $valid = @()
-          foreach ($jar in $jars) {
-            $entries = & jar tf $jar.FullName
-            if ($LASTEXITCODE -ne 0) { throw "Could not inspect JAR: $($jar.Name)" }
-            if ($entries -contains 'fabric.mod.json') {
-              $valid += $jar
-              Write-Host "Verified Fabric mod metadata in: $($jar.FullName)"
-            }
-          }
-          if (!$valid) { throw 'No output JAR contains fabric.mod.json; refusing to publish a non-mod artifact.' }
           $out = Join-Path $env:GITHUB_WORKSPACE 'mod-artifact'
           New-Item -ItemType Directory -Force $out | Out-Null
           foreach ($jar in $valid) { Copy-Item $jar.FullName $out -Force }
