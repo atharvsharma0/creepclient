@@ -25,6 +25,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
       - name: Extract Fabric mod source
         shell: pwsh
         run: |
@@ -45,23 +50,15 @@ jobs:
           }
 
           $project = $gradleFiles[0].Directory.FullName
-          $wrapper = Join-Path $project 'gradlew.bat'
-          if (!(Test-Path $wrapper)) {
-            Write-Host "Gradle project found at $project, but gradlew.bat is missing."
-            Get-ChildItem $project -Force | Select-Object Name,Mode
-            throw 'Gradle wrapper is required to build reproducibly; gradlew.bat was not included.'
-          }
-
           "MOD_PROJECT_DIR=$project" | Out-File $env:GITHUB_ENV -Append
-          "MOD_GRADLE_WRAPPER=$wrapper" | Out-File $env:GITHUB_ENV -Append
           Write-Host "Fabric mod project: $project"
-          Write-Host "Gradle wrapper: $wrapper"
+          Write-Host 'Using the pinned Gradle 8.14.3 installation because the source ZIP has no wrapper.'
 
       - name: Build Fabric mod JAR
         shell: pwsh
         run: |
           Set-Location $env:MOD_PROJECT_DIR
-          & $env:MOD_GRADLE_WRAPPER build --no-daemon --stacktrace
+          gradle build --no-daemon --stacktrace
           if ($LASTEXITCODE -ne 0) { throw "Gradle build failed with exit code $LASTEXITCODE" }
 
       - name: Verify mod JAR
